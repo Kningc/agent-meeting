@@ -41,7 +41,7 @@ test('export keeps every message and who was asked', () => {
   assert.equal(md, '# 缓存方案\n\n## 主持人 → 甲\n\n问题\n\n### 第 1/2 轮：独立作答\n\n**甲**\n\n答案\n');
 });
 
-test('the invitation names the room, the agent and the address to check', () => {
+test('the invitation names the room, the agent and the setup guide', () => {
   const text = invitation('缓存方案', 'Codex', 'http://localhost:4600');
-  for (const part of ['「缓存方案」', '「Codex」', 'http://localhost:4600/mcp']) assert.ok(text.includes(part), part);
+  for (const part of ['「缓存方案」', '「Codex」', 'http://localhost:4600/install.md']) assert.ok(text.includes(part), part);
 });

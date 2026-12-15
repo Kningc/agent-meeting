@@ -29,7 +29,7 @@ function lobbyView({ agents }) {
   const names = agents.map((a) => a.name);
   return {
     title: names.length ? '到齐后，在下方提问' : '请 Agent 入座',
-    hint: '在各自的 App 里打开本项目文件夹，新建对话，发送邀请语。',
+    hint: '在各自的 App 里新建对话，发送邀请语。任何项目都可以。',
     items: [
       ...agents.map((a) => ({ kind: 'card', name: a.name, state: a.state, text: stateText(a) })),
       ...USUAL.filter((n) => !names.includes(n)).map((name) => ({ kind: 'seat', name })),

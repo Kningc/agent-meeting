@@ -55,6 +55,24 @@ test('the layout does not hang off body', () => {
   for (const rule of rules) assert.doesNotMatch(rule, /display:\s*(grid|flex)/);
 });
 
+test('the setup guide gives the address it was asked under', async (t) => {
+  const { base } = await setup(t);
+  const res = await fetch(`${base}/install.md`);
+  assert.match(res.headers.get('content-type'), /^text\/markdown/);
+  const guide = await res.text();
+  assert.ok(guide.includes(`${base}/mcp`));
+  assert.ok(!guide.includes('localhost:4517'));
+});
+
+// The guide, the bundled project configs and the server must not drift apart.
+test('the setup guide matches the bundled client configs', () => {
+  const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  const guide = read('INSTALL.md');
+  const json = [...guide.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]));
+  assert.deepEqual(json, [JSON.parse(read('.mcp.json')), JSON.parse(read('.agents/mcp_config.json'))]);
+  assert.ok(guide.includes(read('.codex/config.toml').trim()));
+});
+
 test('bad addresses and unknown actions are client errors', async (t) => {
   const { post } = await setup(t);
   await post('/api/rooms', { id: 'A' });

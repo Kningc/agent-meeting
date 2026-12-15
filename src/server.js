@@ -16,6 +16,16 @@ const PAGE_HEADERS = {
   'content-security-policy': "default-src 'self'; style-src-attr 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 };
 
+// INSTALL.md is written for agents. Served here too, so that an invitation can
+// point an agent in any project to it, with the address it was asked under.
+const DEFAULT_PORT = 4517;
+const GUIDE = fs.readFileSync(new URL('../INSTALL.md', import.meta.url), 'utf8');
+
+function sendGuide(req, res) {
+  res.writeHead(200, { ...PAGE_HEADERS, 'content-type': 'text/markdown; charset=utf-8' });
+  res.end(GUIDE.replaceAll(`localhost:${DEFAULT_PORT}`, req.headers.host));
+}
+
 // Read once at startup, so a request path never reaches the file system.
 function loadAssets() {
   const dir = new URL('../public/', import.meta.url);
@@ -42,6 +52,7 @@ export function createServer(dataDir) {
       if (url.pathname === '/mcp') return await handleMcp(rooms, req, res);
       if (url.pathname === '/api/events') return handleEvents(rooms, req, res, url);
       if (/^\/api\/rooms(\/|$)/.test(url.pathname)) return await handleApi(rooms, req, res, url);
+      if (url.pathname === '/install.md') return sendGuide(req, res);
       const asset = assets.get(url.pathname);
       if (!asset) return sendJson(res, 404, { error: 'Not found' });
       res.writeHead(200, { ...PAGE_HEADERS, 'content-type': asset.type });
@@ -55,7 +66,7 @@ export function createServer(dataDir) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const port = Number(process.env.PORT) || 4517;
+  const port = Number(process.env.PORT) || DEFAULT_PORT;
   createServer(fileURLToPath(new URL('../data', import.meta.url)))
     .on('error', (err) => {
       console.error(err.code === 'EADDRINUSE'

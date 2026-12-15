@@ -13,7 +13,7 @@
 
 - **桌面 App 直接参会**：在 Codex、Claude 里开个对话就能加入，不用换到新的客户端。
 - **不用 API Key**：会议室不调用模型，每个 Agent 用你在 App 里已有的账号。
-- **上手即用**：自带客户端配置，发一句邀请语就能开会。
+- **上手即用**：Agent 会照着说明给自己装好工具，你发一句话就行。
 - **简洁轻量**：一条命令启动，不用装数据库，网页也没有构建步骤。
 
 ## 特点
@@ -28,6 +28,22 @@
 
 需要 [Node.js](https://nodejs.org) 22 或更高版本。
 
+### 让 Agent 帮你装
+
+在 Codex、Claude 或 Antigravity 里新建对话，发送：
+
+```text
+阅读 https://raw.githubusercontent.com/Kningc/agent-meeting/main/INSTALL.md ，按说明安装 AI 会议室，并给你自己配置好。
+```
+
+它会下载项目，告诉你怎么启动，并在你同意后把工具加到自己的全局配置里。之后打开 <http://localhost:4517>，新建会议，点 Agent 的空位复制邀请语，在新对话里发送。
+
+**再加入其他 Agent 时，直接发邀请语**：没有工具的 Agent 会按邀请语里的地址读到同一份说明，先给自己配置。配置完新建对话，再发一次邀请语。
+
+配置是全局的，以后在任何项目里都能开会，Agent 还可以直接读那个项目的代码来讨论。
+
+### 自己动手
+
 ```bash
 git clone https://github.com/Kningc/agent-meeting.git
 cd agent-meeting
@@ -38,17 +54,18 @@ npm start
 1. 保持服务运行，打开 <http://localhost:4517>，点“新建会议”。
 2. 在网页上点 Agent 的空位，复制它的邀请语。在它的 App 里打开 `agent-meeting` 文件夹，新建对话，发送邀请语。
    首次使用时，App 可能会询问是否信任本项目、是否允许 `roundtable` 工具。
+   想在其他项目里用，按 [INSTALL.md](INSTALL.md) 第 2 步加一段全局配置。
 3. 等成员显示“等待中”，再提问。默认讨论两轮：先独立作答，再互相评审。
 
 ### 支持的客户端
 
-打开本文件夹时，客户端会读取自带的配置，不需要另外设置：
+在 `agent-meeting` 文件夹里，客户端会读取自带的配置；在其他项目里，使用全局配置：
 
-| 客户端 | 配置文件 | 状态 |
-| --- | --- | --- |
-| Claude（Code） | `.mcp.json` | 已实测 |
-| Codex | `.codex/config.toml` | 已实测 |
-| Antigravity | `.agents/mcp_config.json` | 已提供配置，尚未实测 |
+| 客户端 | 自带配置 | 全局配置 | 状态 |
+| --- | --- | --- | --- |
+| Claude（Code） | `.mcp.json` | `~/.claude.json` | 自带配置已实测 |
+| Codex | `.codex/config.toml` | `~/.codex/config.toml` | 自带配置已实测 |
+| Antigravity | `.agents/mcp_config.json` | `~/.gemini/config/mcp_config.json` | 尚未实测 |
 
 其他支持 Streamable HTTP 的 MCP 客户端，可以连接 `http://localhost:4517/mcp`，并把工具调用超时设为 3700 秒。
 
@@ -72,13 +89,13 @@ npm start
 
 **重启服务或电脑后怎么继续**：运行 `npm start`，再到每个 Agent 的对话里说“继续参会”。记录和参会身份都还在。
 
-**Agent 说找不到 `roundtable` 工具**：工具由 App 在对话开始时加载，只把地址发给 Agent 没有用。依次检查：
+**Agent 说找不到 `roundtable` 工具**：工具由 App 在对话开始时加载，所以配置完要新建对话。仍然没有时，依次检查：
 
 1. 会议室服务正在运行，能打开 <http://localhost:4517>。
-2. App 打开的是 `agent-meeting` 文件夹，并且已信任本项目、允许 `roundtable`。
-3. 新建一个对话，再发邀请语。旧对话不一定会重新加载工具。
+2. 已按 [INSTALL.md](INSTALL.md) 加好全局配置；或者 App 打开的是 `agent-meeting` 文件夹，并且已信任本项目。
+3. 已允许 `roundtable` 工具。还不行就重启 App。
 
-**提示端口已被占用**：通常是会议室已经在运行，直接打开网页即可。要换端口，用 `PORT=4600 npm start` 启动，并同时修改上面三个配置文件里的地址。
+**提示端口已被占用**：通常是会议室已经在运行，直接打开网页即可。要换端口，用 `PORT=4600 npm start` 启动，并同时修改所用配置文件里的地址。
 
 **升级后 Agent 提示缺少 token**：旧对话缓存了旧的工具参数，请新建对话参会。
 
