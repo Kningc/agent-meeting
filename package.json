@@ -1,8 +1,17 @@
 {
   "name": "agent-meeting",
   "version": "0.1.0",
+  "description": "让多个 AI Agent 通过 MCP 参加同一场讨论的本地会议室",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Kningc/agent-meeting.git"
+  },
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node src/server.js",
     "test": "node --test test/*.test.js"
