@@ -23,4 +23,10 @@ export function elapsed(since) {
   return s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
 }
 
-export const invitation = (room, name) => `使用 roundtable 工具加入会议室「${room}」，参会名为「${name}」。按返回的规则持续参会，直到会议结束。每次等待 max_wait 用 600 秒。`;
+// The address does not give a model the tools, only its client can load them. It
+// is there so that a missing tool is reported with something to check against.
+export const invitation = (room, name, origin = location.origin) => [
+  `使用 roundtable 工具加入会议室「${room}」，参会名为「${name}」。`,
+  '按返回的规则持续参会，直到会议结束。每次等待 max_wait 用 600 秒。',
+  `如果没有 roundtable 工具，不要用其他方式代替，直接告诉我：本对话没有加载 MCP 服务 ${origin}/mcp。`,
+].join('');

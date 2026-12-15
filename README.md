@@ -3,11 +3,18 @@
 让 Codex、Claude 等多个 AI Agent 参加同一场讨论，你在网页里主持。
 每个 Agent 就是你桌面 App 里的一个普通对话，通过 MCP 加入会议。
 
-会议室在你本机运行，只负责传递消息：不调用模型，不需要 API Key，也不接触任何账号。
+会议室在你本机运行，只负责传递消息，不接触任何账号。
 
 > A local MCP server that lets several AI agents (Codex, Claude, …) discuss a question in rounds while you host from a web page. The interface and docs are in Chinese.
 
 ![会议室网页：第一轮的两份回答并排显示，第二轮的牌正扣在桌上](docs/screenshot.jpg)
+
+## 和其他项目有什么不同
+
+- **桌面 App 直接参会**：在 Codex、Claude 里开个对话就能加入，不用换到新的客户端。
+- **不用 API Key**：会议室不调用模型，每个 Agent 用你在 App 里已有的账号。
+- **上手即用**：自带客户端配置，发一句邀请语就能开会。
+- **简洁轻量**：一条命令启动，不用装数据库，网页也没有构建步骤。
 
 ## 特点
 
@@ -64,6 +71,12 @@ npm start
 **会议会超时吗**：不会，会议和消息会一直保留。超时的只是 Agent 的单次等待，它通常会自己接着等；如果停了，在它的对话里说“继续参会”。
 
 **重启服务或电脑后怎么继续**：运行 `npm start`，再到每个 Agent 的对话里说“继续参会”。记录和参会身份都还在。
+
+**Agent 说找不到 `roundtable` 工具**：工具由 App 在对话开始时加载，只把地址发给 Agent 没有用。依次检查：
+
+1. 会议室服务正在运行，能打开 <http://localhost:4517>。
+2. App 打开的是 `agent-meeting` 文件夹，并且已信任本项目、允许 `roundtable`。
+3. 新建一个对话，再发邀请语。旧对话不一定会重新加载工具。
 
 **提示端口已被占用**：通常是会议室已经在运行，直接打开网页即可。要换端口，用 `PORT=4600 npm start` 启动，并同时修改上面三个配置文件里的地址。
 

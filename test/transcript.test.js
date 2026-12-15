@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { invitation } from '../public/agents.js';
 import { roomTitle, roundLabel, toBlocks, toMarkdown } from '../public/transcript.js';
 
 const at = '2026-01-01T00:00:00.000Z';
@@ -38,4 +39,9 @@ test('labels and titles', () => {
 test('export keeps every message and who was asked', () => {
   const md = toMarkdown('缓存方案', [host('问题', { to: ['甲'] }), said('甲', '答案', 1)]);
   assert.equal(md, '# 缓存方案\n\n## 主持人 → 甲\n\n问题\n\n### 第 1/2 轮：独立作答\n\n**甲**\n\n答案\n');
+});
+
+test('the invitation names the room, the agent and the address to check', () => {
+  const text = invitation('缓存方案', 'Codex', 'http://localhost:4600');
+  for (const part of ['「缓存方案」', '「Codex」', 'http://localhost:4600/mcp']) assert.ok(text.includes(part), part);
 });
