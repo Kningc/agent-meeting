@@ -9,6 +9,8 @@
 
 ![会议室网页：第一轮的两份回答并排显示，第二轮的牌正扣在桌上](docs/screenshot.jpg)
 
+[观看介绍视频（1 分 29 秒）](https://github.com/Kningc/agent-meeting/releases/download/v0.2.0/agent-meeting-intro.mp4)
+
 ## 和其他项目有什么不同
 
 - **桌面 App 直接参会**：在 Codex、Claude 里开个对话就能加入，不用换到新的客户端。
