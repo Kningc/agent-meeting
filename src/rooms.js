@@ -1,0 +1,349 @@
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
+
+const ROOM_RE = /^[\p{L}\p{N}_-]{1,40}$/u;
+export const HOST = '主持人';
+const newId = () => randomBytes(4).toString('hex'); // short enough for a model to copy reliably
+const staleToken = (name) => `token 不对，或名字 ${name} 已交给另一个对话。请核对 join 返回的 token；如果没有抄错，请停止参会并告诉用户，不要重新加入`;
+const NO_TOKEN = '缺少 token。请带上 join 返回的 token，即使工具参数里没有列出这一项；如果客户端不允许，请告诉用户：新建对话参会，并在网页里点“换对话”';
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+export class RoomError extends Error {
+  constructor(message, details) {
+    super(message);
+    this.details = details;
+  }
+}
+
+// `@name` counts only when delimited: not inside an email, path or code, and
+// followed by whitespace or punctuation. "@Claude2" never means "Claude".
+const FENCE_RE = /^ {0,3}(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?^ {0,3}\1[`~]*[ \t]*$|[\s\S]*)/gm; // unclosed runs to the end
+const CODE_RE = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g;
+const MENTION_RE = /(?<![\w.+\-/@])@([\p{L}\p{N}_-]+)(?=$|\s|[,;:!?)\]]|\.(?:\s|$)|[，。、；：！？）】」』”…])/gu;
+
+function mentions(text) {
+  return [...new Set([...text.replace(FENCE_RE, ' ').replace(CODE_RE, ' ').matchAll(MENTION_RE)].map((m) => m[1]))];
+}
+
+// One JSON file per room. A "round" is blind: answers stay hidden until every
+// expected agent has spoken (or the host closes the round).
+export class Rooms extends EventEmitter {
+  constructor(dir) {
+    super();
+    this.setMaxListeners(0);
+    this.dir = dir;
+    this.rooms = new Map();
+    this.waiting = new Map(); // "room/agent" -> number of open waits
+    fs.mkdirSync(dir, { recursive: true });
+    for (const f of fs.readdirSync(dir)) {
+      if (!f.endsWith('.json')) continue;
+      const room = this.#load(f);
+      if (room) this.rooms.set(room.id, room);
+    }
+  }
+
+  // A bad file must not stop the other meetings: it is renamed, never deleted.
+  #load(f) {
+    const file = path.join(this.dir, f);
+    let body;
+    try {
+      body = fs.readFileSync(file, 'utf8');
+    } catch (err) {
+      console.warn(`无法读取会议文件 ${f}，已跳过：${err.message}`);
+      return null;
+    }
+    try {
+      const room = JSON.parse(body);
+      if (!isObject(room) || !ROOM_RE.test(room.id) || !isObject(room.agents) || !Array.isArray(room.messages)) {
+        throw new Error('缺少必要字段');
+      }
+      if (`${room.id}.json`.normalize() !== f.normalize()) {
+        console.warn(`会议文件 ${f} 的文件名与会议室名 ${room.id} 不一致，已跳过`);
+        return null;
+      }
+      if (room.round) room.round.id ??= newId(); // saved by an older version
+      return room;
+    } catch (err) {
+      const aside = `${f}.broken-${Date.now()}`;
+      fs.renameSync(file, path.join(this.dir, aside));
+      console.warn(`会议文件 ${f} 已损坏，改名为 ${aside}：${err.message}`);
+      return null;
+    }
+  }
+
+  create(id) {
+    if (!ROOM_RE.test(id)) throw new RoomError('会议室名只能用文字、数字、- 和 _，最多 40 个字符');
+    // The file check also catches names that differ only by case, and skipped files.
+    if (this.rooms.has(id) || fs.existsSync(path.join(this.dir, `${id}.json`))) throw new RoomError(`会议室 ${id} 已存在`);
+    const room = { id, ended: false, agents: {}, messages: [], round: null };
+    this.rooms.set(id, room);
+    this.#save(room);
+    return room;
+  }
+
+  get(id) {
+    const room = this.rooms.get(id);
+    if (!room) throw new RoomError(`没有会议室 ${id}，请让主持人先在网页里创建`);
+    return room;
+  }
+
+  // Returns the token that proves ownership of the name. Until it is first used
+  // the name can be joined again, because the reply may have been lost.
+  join(id, name, token) {
+    const room = this.get(id);
+    if (room.ended) throw new RoomError('会议已结束');
+    if (!ROOM_RE.test(name) || name === HOST || name in {}) throw new RoomError('名字无效');
+    let agent = room.agents[name];
+    if (agent?.token && token === agent.token) return token;
+    if (agent && token) throw new RoomError(staleToken(name));
+    if (agent?.claimed) {
+      throw new RoomError(`名字 ${name} 已被另一个对话使用。如果你就是它，请带上原来的 token；否则换一个名字，或请主持人在网页里点“换对话”`);
+    }
+    if (!agent) {
+      agent = room.agents[name] = { read: 0, delivered: 0 };
+      const r = room.round;
+      if (r && r.number === 1 && !r.targeted) r.expected.push(name);
+    }
+    agent.token = newId();
+    this.#save(room);
+    return agent.token;
+  }
+
+  // Host gives a name to a new conversation: the old token stops working and the
+  // next join gets the whole history, including what the name itself said.
+  release(id, name) {
+    const room = this.get(id);
+    if (room.ended) throw new RoomError('会议已结束');
+    if (!Object.hasOwn(room.agents, name)) throw new RoomError(`没有参会者 ${name}`);
+    room.agents[name] = { read: 0, delivered: 0, replay: true };
+    this.#save(room);
+  }
+
+  // Host speaks. Opens a discussion when none is running, otherwise the message
+  // is picked up by the agents in the next round. `to` (or a mention in the
+  // text) limits a new discussion to those agents.
+  ask(id, text, rounds = 2, { to = [], confirmed = false } = {}) {
+    const room = this.get(id);
+    if (room.ended) throw new RoomError('会议已结束');
+    if (room.round) {
+      if (to.length) throw new RoomError('讨论中途不能只问一个人，请等本次讨论结束');
+      this.#push(room, HOST, text);
+      return this.#save(room);
+    }
+    const all = Object.keys(room.agents);
+    if (!all.length) throw new RoomError('还没有 Agent 加入会议室');
+    const named = to.length ? to : mentions(text);
+    const tagged = all.filter((n) => named.includes(n));
+    const unknown = named.filter((n) => !all.includes(n));
+    if (unknown.length && (to.length || !confirmed)) {
+      const audience = tagged.length ? `只发给 ${tagged.join('、')}` : '发给所有人';
+      throw new RoomError(`没有这位参会者：${unknown.join('、')}。继续发送将${audience}`, { unknown });
+    }
+    const targeted = tagged.length > 0;
+    this.#push(room, HOST, text, targeted ? { to: tagged } : {});
+    this.#openRound(room, {
+      number: 1,
+      total: targeted ? 1 : rounds,
+      targeted,
+      expected: targeted ? tagged : all,
+    });
+    this.#save(room);
+  }
+
+  // Deliver the follow-ups that a skipped last round left behind.
+  resume(id) {
+    const room = this.get(id);
+    if (room.ended || room.round || !room.missed?.length) throw new RoomError('没有未送达的追问');
+    this.#openExtraRound(room, room.missed);
+    this.#save(room);
+  }
+
+  // `turn` comes from wait(). Repeating one that was accepted is harmless, so a
+  // speak whose reply was lost can be retried at any time.
+  speak(id, name, token, turn, text) {
+    const room = this.get(id);
+    const agent = this.#agent(room, name, token);
+    if (!turn) throw new RoomError('缺少 turn。请带上 wait_for_turn 返回的 turn，即使工具参数里没有列出这一项');
+    if (agent.submitted?.includes(turn)) return { duplicate: true };
+    if (room.ended) throw new RoomError('会议已结束');
+    if (turn !== room.round?.id) throw new RoomError('这一轮已经结束或 turn 不对，本次内容未采用。请调用 wait_for_turn');
+    if (!this.#owes(room, name)) throw new RoomError('现在没轮到你，请调用 wait_for_turn');
+    if (agent.deliveredRound !== room.round.number) {
+      throw new RoomError('请先调用 wait_for_turn 读取本轮内容，再发言');
+    }
+    (agent.submitted ??= []).push(turn);
+    delete agent.replay;
+    agent.read = agent.delivered;
+    room.round.answers[name] = text;
+    if (room.round.expected.every((n) => n in room.round.answers)) this.#closeRound(room);
+    this.#save(room);
+    return { duplicate: false };
+  }
+
+  // Host stops waiting for silent agents. Never continues by itself: undelivered
+  // follow-ups are reported in `missed` and the host may resume().
+  skip(id) {
+    const room = this.get(id);
+    if (!room.round) throw new RoomError('当前没有进行中的讨论');
+    this.#closeRound(room, true);
+    this.#save(room);
+  }
+
+  end(id) {
+    const room = this.get(id);
+    if (room.round) this.#reveal(room);
+    room.round = null;
+    room.missed = [];
+    room.ended = true;
+    this.#save(room);
+  }
+
+  // Resolves when it is this agent's turn, the meeting ends, or maxWait passes.
+  // Unread messages are only marked read on speak(), so a lost reply is resent.
+  // 'replaced' means the host gave the name to another conversation meanwhile.
+  wait(id, name, token, maxWaitSec, signal) {
+    const room = this.get(id);
+    if (!room.ended) this.#agent(room, name, token);
+    const ready = () => this.#poll(room, name, token);
+    const now = ready();
+    if (now) return Promise.resolve(now);
+
+    const key = `${id}/${name}`;
+    this.waiting.set(key, (this.waiting.get(key) ?? 0) + 1);
+    this.emit('change', id);
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (result) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        this.off('change', onChange);
+        signal?.removeEventListener('abort', onAbort);
+        this.waiting.set(key, this.waiting.get(key) - 1);
+        resolve(result);
+        this.emit('change', id);
+      };
+      const onChange = (changed) => {
+        if (changed !== id) return;
+        const result = ready();
+        if (result) finish(result);
+      };
+      const onAbort = () => finish({ status: 'aborted' });
+      const timer = setTimeout(() => finish({ status: 'timeout' }), maxWaitSec * 1000);
+      this.on('change', onChange);
+      signal?.addEventListener('abort', onAbort);
+      if (signal?.aborted) onAbort();
+    });
+  }
+
+  view(id) {
+    const room = this.get(id);
+    return {
+      id,
+      ended: room.ended,
+      messages: room.messages,
+      round: room.round && {
+        number: room.round.number,
+        total: room.round.total,
+        extra: Boolean(room.round.extra),
+        expected: room.round.expected,
+      },
+      missed: room.missed ?? [],
+      agents: Object.keys(room.agents).map((name) => ({
+        name,
+        state: this.#owes(room, name)
+          ? room.agents[name].deliveredRound === room.round.number ? 'thinking' : 'pending'
+          : this.waiting.get(`${id}/${name}`) > 0 ? 'waiting'
+          : room.round && name in room.round.answers ? 'answered' : 'away',
+        since: this.#owes(room, name) && room.agents[name].deliveredRound === room.round.number
+          ? room.agents[name].deliveredAt : undefined,
+      })),
+    };
+  }
+
+  #poll(room, name, token) {
+    if (room.ended) return { status: 'ended' };
+    const agent = room.agents[name];
+    if (agent.token !== token) return { status: 'replaced' };
+    if (!this.#owes(room, name)) return null;
+    agent.delivered = room.messages.length;
+    if (agent.deliveredRound !== room.round.number) agent.deliveredAt = new Date().toISOString();
+    agent.deliveredRound = room.round.number;
+    this.#write(room);
+    return {
+      status: 'your_turn',
+      turn: room.round.id,
+      round: room.round.number,
+      total: room.round.total,
+      extra: Boolean(room.round.extra),
+      messages: room.messages.slice(agent.read).filter((m) => agent.replay || m.from !== name),
+    };
+  }
+
+  #agent(room, name, token) {
+    const agent = Object.hasOwn(room.agents, name) ? room.agents[name] : null;
+    if (!agent || (!agent.token && !token)) throw new RoomError(`${name} 还没加入，请先调用 join`);
+    if (!token) throw new RoomError(NO_TOKEN);
+    if (agent.token !== token) throw new RoomError(staleToken(name));
+    if (!agent.claimed) {
+      agent.claimed = true;
+      this.#write(room);
+    }
+    return agent;
+  }
+
+  #owes(room, name) {
+    const r = room.round;
+    return Boolean(r && r.expected.includes(name) && !(name in r.answers));
+  }
+
+  #reveal(room) {
+    for (const n of room.round.expected) {
+      if (n in room.round.answers) this.#push(room, n, room.round.answers[n]);
+    }
+  }
+
+  // `opened` marks where follow-ups start: host messages from there on were sent
+  // while this discussion (or extra round) was already running.
+  #openRound(room, round) {
+    room.missed = [];
+    room.round = { ...round, id: newId(), opened: room.messages.length, answers: {} };
+  }
+
+  #openExtraRound(room, expected) {
+    this.#openRound(room, { number: 1, total: 1, targeted: true, extra: true, expected });
+  }
+
+  #closeRound(room, skipped = false) {
+    this.#reveal(room);
+    const r = room.round;
+    for (const n of r.expected) delete room.agents[n].deliveredRound;
+    if (r.number < r.total) {
+      room.round = { ...r, id: newId(), number: r.number + 1, expected: r.targeted ? r.expected : Object.keys(room.agents), answers: {} };
+      return;
+    }
+    const missed = r.expected.filter((n) => room.messages
+      .slice(Math.max(room.agents[n].delivered, r.opened ?? 0))
+      .some((m) => m.from === HOST));
+    room.round = null;
+    room.missed = skipped ? missed : [];
+    if (!skipped && missed.length) this.#openExtraRound(room, missed);
+  }
+
+  #push(room, from, text, extra = {}) {
+    room.messages.push({ from, text, at: new Date().toISOString(), ...extra });
+  }
+
+  #write(room) {
+    const file = path.join(this.dir, `${room.id}.json`);
+    fs.writeFileSync(file + '.tmp', JSON.stringify(room, null, 2));
+    fs.renameSync(file + '.tmp', file);
+  }
+
+  #save(room) {
+    this.#write(room);
+    this.emit('change', room.id);
+  }
+}

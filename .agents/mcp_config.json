@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "roundtable": { "serverUrl": "http://localhost:4517/mcp", "timeoutSeconds": 3700 }
+  }
+}
