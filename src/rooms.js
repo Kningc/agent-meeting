@@ -77,7 +77,7 @@ export class Rooms extends EventEmitter {
     if (!ROOM_RE.test(id)) throw new RoomError('会议室名只能用文字、数字、- 和 _，最多 40 个字符');
     // The file check also catches names that differ only by case, and skipped files.
     if (this.rooms.has(id) || fs.existsSync(path.join(this.dir, `${id}.json`))) throw new RoomError(`会议室 ${id} 已存在`);
-    const room = { id, ended: false, agents: {}, messages: [], round: null };
+    const room = { id, createdAt: new Date().toISOString(), ended: false, agents: {}, messages: [], round: null };
     this.rooms.set(id, room);
     this.#save(room);
     return room;
@@ -129,7 +129,7 @@ export class Rooms extends EventEmitter {
     if (room.ended) throw new RoomError('会议已结束');
     if (room.round) {
       if (to.length) throw new RoomError('讨论中途不能只问一个人，请等本次讨论结束');
-      this.#push(room, HOST, text);
+      this.#push(room, HOST, text, { followUp: true });
       return this.#save(room);
     }
     const all = Object.keys(room.agents);
@@ -208,7 +208,10 @@ export class Rooms extends EventEmitter {
     if (!room.ended) this.#agent(room, name, token);
     const ready = () => this.#poll(room, name, token);
     const now = ready();
-    if (now) return Promise.resolve(now);
+    if (now) {
+      this.emit('change', id); // the turn was just taken
+      return Promise.resolve(now);
+    }
 
     const key = `${id}/${name}`;
     this.waiting.set(key, (this.waiting.get(key) ?? 0) + 1);
@@ -238,6 +241,17 @@ export class Rooms extends EventEmitter {
     });
   }
 
+  // Newest first. Files saved by older versions have no createdAt.
+  list() {
+    return [...this.rooms.values()].map((room) => ({
+      id: room.id,
+      ended: room.ended,
+      active: Boolean(room.round),
+      createdAt: room.createdAt ?? room.messages[0]?.at ?? null,
+      topic: room.messages.find((m) => m.from === HOST)?.text.trim().split('\n')[0].slice(0, 80) ?? null,
+    })).sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+  }
+
   view(id) {
     const room = this.get(id);
     return {
@@ -249,6 +263,7 @@ export class Rooms extends EventEmitter {
         total: room.round.total,
         extra: Boolean(room.round.extra),
         expected: room.round.expected,
+        answered: Object.keys(room.round.answers), // who, never what: answers are still hidden
       },
       missed: room.missed ?? [],
       agents: Object.keys(room.agents).map((name) => ({
@@ -300,8 +315,10 @@ export class Rooms extends EventEmitter {
   }
 
   #reveal(room) {
-    for (const n of room.round.expected) {
-      if (n in room.round.answers) this.#push(room, n, room.round.answers[n]);
+    const { number, total, extra, expected, answers } = room.round;
+    const round = { number, total, ...(extra && { extra }) };
+    for (const n of expected) {
+      if (n in answers) this.#push(room, n, answers[n], { round });
     }
   }
 

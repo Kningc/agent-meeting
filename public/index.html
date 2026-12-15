@@ -4,257 +4,114 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI 会议室</title>
-<style>
-:root { color-scheme: light dark; --line: light-dark(#d9dcd8, #3a3f3c); --soft: light-dark(#f2f4f1, #232725); --code: light-dark(#e7ebe6, #2d322f); --accent: light-dark(#17624a, #7cc9ab); --muted: light-dark(#5d655f, #a0a9a3); }
-* { box-sizing: border-box; }
-body { margin: 0; height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; font: 15px/1.65 -apple-system, "PingFang SC", sans-serif; background: light-dark(#fff, #191c1a); color: light-dark(#1c211e, #e6eae7); }
-header, footer { padding: 12px 20px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-header { border-bottom: 1px solid var(--line); }
-footer { border-top: 1px solid var(--line); }
-h1 { font-size: 16px; margin: 0 8px 0 0; }
-button, select, textarea { font: inherit; color: inherit; background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; }
-button { cursor: pointer; }
-button:disabled, textarea:disabled { opacity: .5; cursor: default; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-#send { background: var(--accent); color: light-dark(#fff, #10241c); border-color: transparent; }
-#agents { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); }
-#agents button { padding: 0 8px; margin-left: 6px; font-size: 13px; }
-#agents b { color: light-dark(#1c211e, #e6eae7); }
-#status { margin-left: auto; color: var(--muted); }
-main { overflow-y: auto; padding: 20px; }
-main > * { max-width: 780px; margin: 0 auto 22px; }
-.who { font-weight: 600; color: var(--accent); }
-.body { overflow-wrap: anywhere; }
-.body :is(p, ul, ol, pre, blockquote, .table) { margin: 0 0 10px; }
-.body :is(ul, ol) { padding-left: 1.6em; }
-.body li > :is(p, ul, ol) { margin-bottom: 4px; }
-.body :is(h1, h2, h3, h4, h5, h6) { font-size: 1em; margin: 16px 0 6px; }
-.body h1 { font-size: 1.2em; }
-.body h2 { font-size: 1.1em; }
-.body a { color: var(--accent); }
-.body code { font: .9em/1.5 ui-monospace, Menlo, monospace; background: var(--code); border-radius: 4px; padding: 1px 5px; }
-.body pre { background: var(--code); border-radius: 8px; padding: 12px 14px; overflow-x: auto; }
-.body pre code { background: none; padding: 0; overflow-wrap: normal; }
-.body blockquote { border-left: 3px solid var(--line); padding-left: 12px; color: var(--muted); }
-.body hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
-.body .table { overflow-x: auto; }
-.body table { border-collapse: collapse; }
-.body :is(th, td) { border: 1px solid var(--line); padding: 5px 10px; text-align: left; overflow-wrap: normal; min-width: 5em; }
-.host .body { background: var(--soft); border-radius: 8px; padding: 10px 14px; }
-.body > :first-child { margin-top: 0; }
-.body > :last-child { margin-bottom: 0; }
-.hint { color: var(--muted); }
-.hint pre { white-space: pre-wrap; background: var(--soft); color: light-dark(#1c211e, #e6eae7); padding: 12px 14px; border-radius: 8px; }
-textarea { flex: 1 1 320px; resize: vertical; min-height: 44px; }
-#error { flex-basis: 100%; color: light-dark(#a8261c, #ff9d92); }
-#error:empty { display: none; }
-#missed, #note { flex-basis: 100%; color: var(--muted); }
-#missed button { margin-left: 8px; }
-[hidden] { display: none !important; }
-</style>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
 </head>
 <body>
-<header>
-  <h1>AI 会议室</h1>
-  <select id="rooms" aria-label="选择会议室"></select>
-  <button id="new">新建会议</button>
-  <div id="agents"></div>
-  <span id="status"></span>
-</header>
-<main id="log"></main>
-<footer>
-  <div id="error" role="alert"></div>
-  <div id="missed" hidden><span></span><button id="resume">继续追问</button></div>
-  <div id="note" hidden></div>
-  <textarea id="text" rows="2" aria-label="发言内容"></textarea>
-  <select id="to" aria-label="发给谁"></select>
-  <select id="rounds" aria-label="讨论轮数">
-    <option value="1">1 轮：独立作答</option>
-    <option value="2" selected>2 轮：作答 + 互评</option>
-    <option value="3">3 轮：两次互评</option>
-  </select>
-  <button id="send">发送</button>
-  <button id="skip" title="不再等待未发言的 Agent">跳过未答者</button>
-  <button id="end">结束会议</button>
-</footer>
-<script type="module">
-import { renderMarkdown } from './markdown.js';
 
-const $ = (id) => document.getElementById(id);
-const STATE = { waiting: '等待中', pending: '待接收', thinking: '已领取', answered: '已作答', away: '未在等待' };
-let current = location.hash ? decodeURIComponent(location.hash.slice(1)) : '';
-let shown = '';
-let logged = { id: null, count: 0 }; // messages already in #log
+<div id="app">
 
-async function api(path, body) {
-  const res = await fetch('/api/rooms' + path, body && {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-  });
-  const data = await res.json();
-  if (!res.ok) throw Object.assign(new Error(data.error), data);
-  return data;
-}
-const roomPath = (action = '') => '/' + encodeURIComponent(current) + (action && '/' + action);
+<nav id="sidebar" aria-label="会议列表">
+  <p class="wordmark">AI 会议室</p>
+  <button class="button" data-action="new">新建会议</button>
+  <ul id="rooms"></ul>
+</nav>
 
-function el(tag, cls, text) {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  if (text) node.textContent = text;
-  return node;
-}
+<section id="welcome" class="felt" hidden>
+  <div>
+    <h1>AI 会议室</h1>
+    <p>让多个 Agent 参加同一场讨论，<br>你在网页里主持。</p>
+    <button class="button light" data-action="new">新建会议</button>
+  </div>
+  <div class="deck" aria-hidden="true">
+    <div class="card" data-suit="codex"><b>Codex</b></div>
+    <div class="card" data-suit="claude"><b>Claude</b></div>
+  </div>
+</section>
 
-function invite() {
-  const box = el('div', 'hint', '在每个桌面 App 里打开本项目文件夹，新建一个对话，发送下面这句话（改成各自的名字）：');
-  box.append(el('pre', '', `使用 roundtable 工具加入会议室「${current}」，参会名为「Codex」。按返回的规则持续参会，直到会议结束。每次等待 max_wait 用 600 秒。`));
-  return box;
-}
+<main id="meeting" hidden>
+  <header>
+    <button class="button quiet menu" popovertarget="sidebar">会议</button>
+    <div class="heading">
+      <h1 id="title"></h1>
+      <p id="status" role="status"></p>
+    </div>
+    <ul id="members" aria-label="参会者"></ul>
+    <div class="actions">
+      <button class="button quiet" id="invite">邀请</button>
+      <button class="button quiet" id="export">导出</button>
+      <button class="button quiet" id="end">结束会议</button>
+    </div>
+  </header>
 
-function render(list, room) {
-  $('rooms').replaceChildren(...list.map((r) => new Option(r.id + (r.ended ? '（已结束）' : ''), r.id, false, r.id === current)));
-  $('rooms').hidden = !list.length;
-  const open = Boolean(room && !room.ended);
-  for (const id of ['text', 'send', 'end']) $(id).disabled = !open;
-  $('skip').disabled = !room?.round;
-  const busy = Boolean(room?.round);
-  renderTo(room);
-  $('to').disabled = !open || busy;
-  $('rounds').disabled = !open || busy || Boolean($('to').value); // asking one agent is always 1 round
-  $('text').placeholder = busy ? '补充或追问（⌘+回车发送）' : '提出问题（⌘+回车发送）';
-  renderNote(room?.round);
-  $('missed').hidden = !room?.missed.length;
-  if (room?.missed.length) $('missed').firstChild.textContent = `有追问未送达：${room.missed.join('、')}`;
-  $('status').textContent = !room ? '' : room.ended ? '已结束' : room.round?.extra ? '补充轮' : room.round ? `第 ${room.round.number}/${room.round.total} 轮` : '等你提问';
-  $('agents').replaceChildren(...(room?.agents ?? []).map((a) => {
-    const s = el('span');
-    const state = el('span', '', STATE[a.state]);
-    if (a.since) state.dataset.since = a.since;
-    s.append(el('b', '', a.name), ' ', state);
-    if (open && a.state !== 'waiting') {
-      const b = el('button', '', '换对话');
-      b.title = `让一个新对话接替 ${a.name}`;
-      b.onclick = () => confirm(`让一个新对话以「${a.name}」的名字重新加入？原来的对话将不能再发言。`)
-        && run(() => api(roomPath('release'), { name: a.name }));
-      s.append(b);
-    }
-    return s;
-  }));
-  tick();
-  renderLog(room);
-}
+  <div id="scroll">
+    <div id="record"></div>
+    <section id="table" class="felt" aria-labelledby="table-title">
+      <h2 id="table-title"></h2>
+      <p id="table-hint"></p>
+      <div id="cards"></div>
+      <button class="button ghost" id="skip">跳过未答者</button>
+    </section>
+  </div>
 
-// How long each agent has held its turn, to help decide whether to skip it.
-function tick() {
-  for (const node of document.querySelectorAll('#agents [data-since]')) {
-    const s = Math.max(0, Math.round((Date.now() - Date.parse(node.dataset.since)) / 1000));
-    node.textContent = `${STATE.thinking} · ${s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分 ${s % 60} 秒`}`;
-  }
-}
+  <footer>
+    <button id="latest" class="button" hidden>有新发言</button>
+    <p id="error" role="alert"></p>
+    <div id="missed" class="notice" hidden><span></span><button class="button" id="resume">继续追问</button></div>
+    <form id="composer">
+      <textarea id="text" rows="2" aria-label="发言内容"></textarea>
+      <div class="options">
+        <div id="to" class="choices" role="group" aria-label="发给谁"></div>
+        <div id="rounds" class="choices" role="radiogroup" aria-label="讨论轮数">
+          <label><input type="radio" name="rounds" value="1">1 轮</label>
+          <label><input type="radio" name="rounds" value="2" checked>2 轮</label>
+          <label><input type="radio" name="rounds" value="3">3 轮</label>
+        </div>
+        <p id="note"></p>
+        <button class="button primary" id="send">发送</button>
+      </div>
+    </form>
+    <p id="closed" hidden>会议已结束，记录只读。</p>
+  </footer>
+</main>
 
-function renderNote(round) {
-  const to = $('to').value;
-  $('note').textContent = round
-    ? `讨论进行中：追问会发给本次讨论的参会者（${round.expected.join('、')}），@ 名字不会只问一个人。`
-    : to ? `只有 ${to} 会回答；其他人下次轮到时，也会看到这条提问和回答。` : '';
-  $('note').hidden = !$('note').textContent;
-}
+</div>
 
-// Rebuilt only when the members change, so an open picker or a choice survives.
-function renderTo(room) {
-  const names = (room?.agents ?? []).map((a) => a.name);
-  const key = JSON.stringify([room?.id, names]);
-  const to = $('to');
-  if (to.dataset.key === key) return;
-  const keep = to.dataset.room === room?.id ? to.value : '';
-  to.replaceChildren(new Option('问所有人', ''), ...names.map((n) => new Option(`只问 ${n}`, n)));
-  to.value = keep;
-  to.dataset.key = key;
-  to.dataset.room = room?.id ?? '';
-}
+<div id="member-menu" popover>
+  <p></p>
+  <button class="button">换对话</button>
+</div>
 
-function message(m) {
-  const item = el('article', m.from === '主持人' ? 'host' : '');
-  const body = el('div', 'body');
-  body.innerHTML = renderMarkdown(m.text); // escapes raw HTML, see markdown.js
-  item.append(el('div', 'who', m.from + (m.to ? ` → ${m.to.join('、')}` : '')), body);
-  return item;
-}
+<dialog id="new-dialog" aria-labelledby="new-title">
+  <form method="dialog">
+    <h2 id="new-title">新建会议</h2>
+    <label for="new-name">会议名</label>
+    <input id="new-name" maxlength="40" autocomplete="off" spellcheck="false">
+    <p class="help">Agent 凭这个名字入会。可用文字、数字、- 和 _。</p>
+    <p class="problem" role="alert"></p>
+    <div class="buttons"><button class="button" type="button" data-close>取消</button><button class="button primary">创建</button></div>
+  </form>
+</dialog>
 
-// Messages are append-only: keep existing nodes so text selection survives.
-function renderLog(room) {
-  const log = $('log');
-  if (!room?.messages.length) {
-    logged = { id: null, count: 0 };
-    const hint = !room ? el('div', 'hint', '还没有会议，点“新建会议”开始。') : room.ended ? '' : invite();
-    return log.replaceChildren(hint);
-  }
-  const fresh = logged.id !== room.id || room.messages.length < logged.count;
-  if (fresh) {
-    log.replaceChildren();
-    logged = { id: room.id, count: 0 };
-  }
-  const atEnd = fresh || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-  const added = room.messages.slice(logged.count);
-  if (!added.length) return;
-  log.append(...added.map(message));
-  logged.count = room.messages.length;
-  if (atEnd) log.scrollTop = log.scrollHeight;
-}
+<dialog id="invite-dialog" aria-labelledby="invite-title">
+  <form method="dialog">
+    <h2 id="invite-title">邀请 Agent</h2>
+    <label for="invite-name">参会名</label>
+    <input id="invite-name" maxlength="40" autocomplete="off" spellcheck="false">
+    <p class="help">在它的 App 里打开本项目文件夹，新建对话，发送这句话：</p>
+    <blockquote id="invite-text"></blockquote>
+    <div class="buttons"><button class="button" type="button" data-close>关闭</button><button class="button primary">复制邀请语</button></div>
+  </form>
+</dialog>
 
-// Refreshes overlap (timer, switching rooms, after an action): drop replies that
-// are older than what is shown or that belong to a room no longer selected.
-let started = 0;
-let applied = 0;
-async function refresh() {
-  const order = ++started;
-  const asked = current;
-  const list = await api('');
-  if (current !== asked || order < applied) return;
-  if (!list.some((r) => r.id === current)) current = list.at(-1)?.id ?? '';
-  const wanted = current;
-  const room = wanted ? await api(roomPath()) : null;
-  if (current !== wanted || order < applied) return;
-  applied = order;
-  const next = JSON.stringify([list, room]);
-  if (next !== shown) { shown = next; render(list, room); }
-}
+<dialog id="confirm-dialog" aria-labelledby="confirm-title">
+  <form method="dialog">
+    <h2 id="confirm-title"></h2>
+    <p></p>
+    <div class="buttons"><button class="button" type="button" data-close>取消</button><button class="button primary" value="yes"></button></div>
+  </form>
+</dialog>
 
-async function run(action) {
-  try { $('error').textContent = ''; await action(); await refresh(); }
-  catch (e) { $('error').textContent = e.message; }
-}
-
-$('new').onclick = () => run(async () => {
-  const id = `会议-${new Date().toLocaleString('sv').replace(/\D/g, '').slice(4)}`;
-  await api('', { id });
-  current = location.hash = id;
-});
-$('rooms').onchange = (e) => run(async () => { current = location.hash = e.target.value; });
-$('send').onclick = () => run(async () => {
-  const path = roomPath('ask');
-  const body = { text: $('text').value, rounds: $('rounds').value, to: $('to').disabled || !$('to').value ? [] : [$('to').value] };
-  try {
-    await api(path, body);
-  } catch (e) {
-    if (!e.unknown || body.to.length) throw e;
-    if (!confirm(`${e.message}，确定发送吗？`)) return;
-    await api(path, { ...body, confirmed: true });
-  }
-  $('text').value = '';
-  $('to').value = '';
-  renderNote();
-});
-$('to').onchange = () => { $('rounds').disabled = Boolean($('to').value); renderNote(); };
-$('resume').onclick = () => run(() => api(roomPath('resume'), {}));
-$('skip').onclick = () => run(() => api(roomPath('skip'), {}));
-$('end').onclick = () => confirm('结束后不能继续讨论，确定结束吗？') && run(() => api(roomPath('end'), {}));
-$('text').onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('send').click(); };
-
-let offline = false;
-setInterval(tick, 1000);
-setInterval(() => refresh().then(() => {
-  if (offline) { offline = false; $('error').textContent = ''; }
-}, () => { offline = true; $('error').textContent = '连不上会议室服务，请确认它仍在运行'; }), 1000);
-run(async () => {});
-</script>
 </body>
 </html>

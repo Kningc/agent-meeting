@@ -1,2 +1,6 @@
 node_modules/
 data/
+video/
+.DS_Store
+*.log
+.claude/settings.local.json
