@@ -1,19 +1,19 @@
 // The green table is whatever is happening now: agents taking their seats before
 // the first question, then cards lying face down until everyone has answered.
 import { $, h, keyed, setText } from './dom.js';
-import { STATES, elapsed, invitation, suitOf } from './agents.js';
+import { elapsed, invitation, suitOf } from './agents.js';
 import { copy, showInvite } from './dialogs.js';
-import { roundLabel } from './transcript.js';
+import { t } from './text.js';
 
 const USUAL = ['Codex', 'Claude'];
 
 function seat(room, name) {
-  const note = h('span', {}, '复制邀请语');
+  const note = h('span', {}, t.copyInvitation);
   return h('button', {
     class: 'seat',
     onclick: async () => {
-      if (await copy(invitation(room.id, name))) note.textContent = `已复制，去 ${name} 里发送`;
-      else showInvite(room.id, name);
+      if (await copy(invitation(room, name))) note.textContent = t.copiedFor(name);
+      else showInvite(room, name);
     },
   }, h('b', {}, name), note);
 }
@@ -21,32 +21,33 @@ function seat(room, name) {
 const card = () => h('div', { class: 'card' }, h('b'), h('span'));
 
 function stateText({ state, since }) {
-  return since ? `${STATES[state].label} ${elapsed(since)}` : STATES[state].label;
+  const { label } = t.states[state];
+  return since ? `${label} ${elapsed(since)}` : label;
 }
 
 // Before the first question: who is here, and empty seats that hand out invitations.
 function lobbyView({ agents }) {
   const names = agents.map((a) => a.name);
   return {
-    title: names.length ? '到齐后，在下方提问' : '请 Agent 入座',
-    hint: '在各自的 App 里新建对话，发送邀请语。任何项目都可以。',
+    title: names.length ? t.seatsTaken : t.seatsWaiting,
+    hint: t.seatsHint,
     items: [
       ...agents.map((a) => ({ kind: 'card', name: a.name, state: a.state, text: stateText(a) })),
       ...USUAL.filter((n) => !names.includes(n)).map((name) => ({ kind: 'seat', name })),
-      { kind: 'other', name: '其他 Agent' },
+      { kind: 'other', name: t.otherAgent },
     ],
   };
 }
 
 function roundHint({ expected, answered }) {
-  if (expected.length === 1) return '交卷后翻开';
-  if (!answered.length) return '全部交卷后一起翻开';
-  return `还差 ${expected.length - answered.length} 位，全部交卷后一起翻开`;
+  if (expected.length === 1) return t.revealOne;
+  if (!answered.length) return t.revealAll;
+  return t.revealLeft(expected.length - answered.length);
 }
 
 function roundView({ agents, round }) {
   return {
-    title: roundLabel(round),
+    title: t.roundLabel(round),
     hint: roundHint(round),
     items: round.expected.map((name) => {
       const agent = round.answered.includes(name) ? { state: 'answered' } : agents.find((a) => a.name === name);
@@ -58,7 +59,7 @@ function roundView({ agents, round }) {
 const CREATE = {
   card,
   seat,
-  other: (room, name) => h('button', { class: 'seat', onclick: () => showInvite(room.id) }, h('b', {}, name), h('span', {}, '自己起名')),
+  other: (room, name) => h('button', { class: 'seat', onclick: () => showInvite(room) }, h('b', {}, name), h('span', {}, t.otherAgentNote)),
 };
 
 export function renderTable(room) {

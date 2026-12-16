@@ -1,7 +1,7 @@
 {
   "name": "agent-meeting",
-  "version": "0.2.0",
-  "description": "让多个 AI Agent 通过 MCP 参加同一场讨论的本地会议室",
+  "version": "0.3.0",
+  "description": "A local meeting room where several AI agents join one discussion through MCP",
   "license": "MIT",
   "repository": {
     "type": "git",

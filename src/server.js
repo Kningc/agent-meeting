@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleApi, handleEvents } from './api.js';
-import { isLocal, sendJson } from './http.js';
+import { isLocal, langOf, sendJson } from './http.js';
 import { handleMcp } from './mcp.js';
 import { Rooms, RoomError } from './rooms.js';
+import { sayLog } from './text.js';
 
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
 // Agent text is untrusted: even if it got past the Markdown renderer, nothing
@@ -47,7 +48,7 @@ export function createServer(dataDir) {
   const assets = loadAssets();
   return http.createServer(async (req, res) => {
     try {
-      if (!isLocal(req)) return sendJson(res, 403, { error: '仅限本机访问' });
+      if (!isLocal(req)) return sendJson(res, 403, { error: 'Local access only' });
       const url = new URL(req.url, 'http://localhost');
       if (url.pathname === '/mcp') return await handleMcp(rooms, req, res);
       if (url.pathname === '/api/events') return handleEvents(rooms, req, res, url);
@@ -58,8 +59,9 @@ export function createServer(dataDir) {
       res.writeHead(200, { ...PAGE_HEADERS, 'content-type': asset.type });
       res.end(asset.body);
     } catch (err) {
-      if (!(err instanceof RoomError)) console.error(err);
-      if (!res.headersSent) sendJson(res, err instanceof RoomError ? 400 : 500, { error: err.message, ...err.details });
+      const refused = err instanceof RoomError;
+      if (!refused) console.error(err);
+      if (!res.headersSent) sendJson(res, refused ? 400 : 500, refused ? { error: err.in(langOf(req)), ...err.details } : { error: err.message });
       else res.end();
     }
   });
@@ -67,12 +69,13 @@ export function createServer(dataDir) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || DEFAULT_PORT;
+  const url = `http://localhost:${port}`;
   createServer(fileURLToPath(new URL('../data', import.meta.url)))
     .on('error', (err) => {
       console.error(err.code === 'EADDRINUSE'
-        ? `端口 ${port} 已被占用，可能已有会议室在运行。先打开 http://localhost:${port} 看看；要重启，请先停掉原来的服务。`
-        : `启动失败：${err.message}`);
+        ? sayLog('portBusy', { port, url })
+        : sayLog('startFailed', { reason: err.message }));
       process.exit(1);
     })
-    .listen(port, '127.0.0.1', () => console.log(`会议室已启动：http://localhost:${port}`));
+    .listen(port, '127.0.0.1', () => console.log(sayLog('started', { url })));
 }

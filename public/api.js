@@ -1,11 +1,13 @@
+import { lang, t } from './text.js';
+
 const path = (...parts) => ['/api/rooms', ...parts.map(encodeURIComponent)].join('/');
 
 async function post(url, body = {}) {
   let res;
   try {
-    res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'accept-language': lang }, body: JSON.stringify(body) });
   } catch {
-    throw new Error('连不上会议室服务，请确认它仍在运行');
+    throw new Error(t.unreachable);
   }
   const data = await res.json();
   if (!res.ok) throw Object.assign(new Error(data.error), data);

@@ -9,14 +9,14 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { createServer } from '../src/server.js';
 import { Rooms } from '../src/rooms.js';
 
-async function setup(t) {
+async function setup(t, lang = 'zh') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'meeting-'));
   const server = createServer(dir);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => { server.closeAllConnections(); server.close(); fs.rmSync(dir, { recursive: true }); });
   const api = async (p, body) => {
-    const res = await fetch(`${base}/api/rooms${p}`, body && { method: 'POST', body: JSON.stringify(body) });
+    const res = await fetch(`${base}/api/rooms${p}`, body && { method: 'POST', headers: { 'accept-language': lang }, body: JSON.stringify(body) });
     return { status: res.status, data: await res.json() };
   };
   const agent = async (name) => {
@@ -27,8 +27,8 @@ async function setup(t) {
     const call = async (tool, args = {}, options) => {
       const r = await client.callTool({ name: tool, arguments: { room: 'A', name, token, turn, ...args } }, undefined, options);
       const { text } = r.content[0];
-      token = text.match(/token：(\w+)/)?.[1] ?? token;
-      turn = text.match(/turn 填 (\w+)/)?.[1] ?? turn;
+      token = text.match(/token(?:：|: )(\w+)/)?.[1] ?? token;
+      turn = text.match(/turn (?:填|set to) (\w+)/)?.[1] ?? turn;
       return { text, isError: Boolean(r.isError) };
     };
     await call('join');
@@ -61,6 +61,31 @@ test('waiting agents wake, round 1 is blind, round 2 shows the other answers', a
   const last = a('wait_for_turn', { max_wait: 30 });
   await api('/A/end', {});
   assert.match((await last).text, /会议已结束/);
+});
+
+test('an English meeting is English from join to end', async (t) => {
+  const { api, agent } = await setup(t, 'en');
+  const [a, b] = [await agent('Codex'), await agent('Claude')];
+  const seen = [];
+  const call = async (who, ...args) => { const r = await who(...args); seen.push(r.text); return r; };
+  await call(a, 'join', { token: undefined });
+  await call(a, 'wait_for_turn', { max_wait: 1 });
+  assert.equal(seen.at(-1), 'No new messages after 1 s. Call wait_for_turn again to stay in the meeting.');
+  await api('/A/ask', { text: 'Which cache?', rounds: 2 });
+  await call(a, 'wait_for_turn');
+  assert.match(seen.at(-1), /round 1 of 2\)\. Answer independently[\s\S]*\[Host\]\nWhich cache\?/);
+  await b('wait_for_turn');
+  await call(a, 'speak', { text: 'Redis' });
+  await call(a, 'speak', { text: 'Redis' });
+  await call(b, 'speak', { text: 'None', turn: 'wrong' });
+  await call(b, 'speak', { text: 'None' });
+  await call(a, 'wait_for_turn');
+  assert.match(seen.at(-1), /round 2 of 2\)\. Review[\s\S]*\[Agent Claude\]\nNone/);
+  await api('/A/end', {});
+  await call(a, 'wait_for_turn');
+  assert.match(seen.at(-1), /^The meeting has ended/);
+  for (const text of seen) assert.doesNotMatch(text, /[\p{Script=Han}，。：]/u);
+  assert.equal((await api('/A/ask', { text: 'x' })).data.error, 'The meeting has ended.');
 });
 
 test('max_wait is honoured per call and bounded', async (t) => {

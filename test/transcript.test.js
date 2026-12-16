@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { invitation } from '../public/agents.js';
-import { roomTitle, roundLabel, toBlocks, toMarkdown } from '../public/transcript.js';
+import { invitation, toName } from '../public/agents.js';
+import { TEXT } from '../public/text.js';
+import { roomTitle, toBlocks, toMarkdown } from '../public/transcript.js';
 
 const at = '2026-01-01T00:00:00.000Z';
 const host = (text, extra = {}) => ({ from: '主持人', text, at, ...extra });
@@ -27,6 +28,10 @@ test('records from before rounds were stored are split when a name repeats', () 
 });
 
 test('labels and titles', () => {
+  const { roundLabel } = TEXT.zh;
+  assert.equal(TEXT.en.roundLabel({ number: 1, total: 2 }), 'Round 1 of 2: independent answers');
+  assert.equal(TEXT.en.roundLabel({ number: 1, total: 1 }), 'Independent answers');
+  assert.equal(roomTitle({ id: 'meeting-1215-1730', topic: 'Caching' }), 'Caching');
   assert.equal(roundLabel({ number: 1, total: 2 }), '第 1/2 轮：独立作答');
   assert.equal(roundLabel({ number: 1, total: 1 }), '独立作答');
   assert.equal(roundLabel({ number: 2 }), '第 2 轮：互相评审');
@@ -37,11 +42,22 @@ test('labels and titles', () => {
 });
 
 test('export keeps every message and who was asked', () => {
-  const md = toMarkdown('缓存方案', [host('问题', { to: ['甲'] }), said('甲', '答案', 1)]);
+  const md = toMarkdown('缓存方案', [host('问题', { to: ['甲'] }), said('甲', '答案', 1)], TEXT.zh);
   assert.equal(md, '# 缓存方案\n\n## 主持人 → 甲\n\n问题\n\n### 第 1/2 轮：独立作答\n\n**甲**\n\n答案\n');
 });
 
-test('the invitation names the room, the agent and the setup guide', () => {
-  const text = invitation('缓存方案', 'Codex', 'http://localhost:4600');
-  for (const part of ['「缓存方案」', '「Codex」', 'http://localhost:4600/install.md']) assert.ok(text.includes(part), part);
+test('an English export says who was asked in English', () => {
+  const md = toMarkdown('Caching', [host('Why?', { to: ['A', 'B'] }), host('And?', { followUp: true })], TEXT.en);
+  assert.equal(md, '# Caching\n\n## Host → A and B\n\nWhy?\n\n## Host (follow-up)\n\nAnd?\n');
+});
+
+test('the invitation names the room, the agent and the setup guide, in the meeting\'s language', () => {
+  const read = (lang, name) => invitation({ id: '缓存方案', lang }, name, 'http://localhost:4600');
+  for (const part of ['「缓存方案」', '「Codex」', 'http://localhost:4600/install.md']) assert.ok(read('zh', 'Codex').includes(part), part);
+  for (const part of ['"缓存方案"', '"Codex"', 'http://localhost:4600/install.md ']) assert.ok(read('en', 'Codex').includes(part), part);
+  assert.ok(read('en', '').includes('"NAME"'));
+});
+
+test('names typed with spaces become usable', () => {
+  assert.equal(toName('  Claude  Code '), 'Claude-Code');
 });

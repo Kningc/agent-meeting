@@ -1,5 +1,6 @@
 import { $, setText } from './dom.js';
-import { invitation } from './agents.js';
+import { invitation, toName } from './agents.js';
+import { t } from './text.js';
 
 for (const button of document.querySelectorAll('dialog [data-close]')) {
   button.onclick = () => button.closest('dialog').close();
@@ -27,7 +28,7 @@ export function askName(suggestion, create) {
   dialog.querySelector('form').onsubmit = async (e) => {
     e.preventDefault();
     try {
-      await create(input.value.trim());
+      await create(toName(input.value));
       dialog.close();
     } catch (err) {
       problem.textContent = err.message;
@@ -51,18 +52,19 @@ export function showInvite(room, name = '') {
   const input = $('invite-name');
   const submit = dialog.querySelector('.primary');
   const refresh = () => {
-    setText($('invite-text'), invitation(room, input.value.trim() || '参会名'));
-    submit.textContent = '复制邀请语';
-    submit.disabled = !input.value.trim();
+    const given = toName(input.value);
+    setText($('invite-text'), invitation(room, given));
+    submit.textContent = t.copyInvitation;
+    submit.disabled = !given;
   };
   input.value = name;
   input.oninput = refresh;
   dialog.querySelector('form').onsubmit = async (e) => {
     e.preventDefault();
-    if (await copy($('invite-text').textContent)) submit.textContent = '已复制';
+    if (await copy($('invite-text').textContent)) submit.textContent = t.copied;
     else {
       getSelection().selectAllChildren($('invite-text'));
-      submit.textContent = '请手动复制';
+      submit.textContent = t.copyByHand;
     }
   };
   refresh();

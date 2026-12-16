@@ -1,12 +1,15 @@
 // The host's page. Every change on the server arrives as one full snapshot, and
 // render() brings the page in line with it; nothing else writes to the page state.
 import { $, h, keyed, setText } from './dom.js';
-import { STATES, suitOf } from './agents.js';
+import { suitOf } from './agents.js';
 import { act, createRoom, watch } from './api.js';
 import { askName, confirmAction, showInvite } from './dialogs.js';
 import { renderRecord } from './record.js';
 import { renderTable } from './table.js';
-import { roomTitle, roundLabel, toMarkdown } from './transcript.js';
+import { lang, locale, localize, switchTo, t, tryStorage } from './text.js';
+import { roomTitle, toMarkdown } from './transcript.js';
+
+localize();
 
 let rooms = [];
 let room = null;
@@ -41,7 +44,7 @@ function open() {
     },
     onOffline() {
       $('app').classList.add('offline');
-      setText($('status'), '连接中断，正在重连');
+      setText($('status'), t.offline);
     },
   });
 }
@@ -59,9 +62,9 @@ function closeDrawer() {
 const summary = () => rooms.find((r) => r.id === room.id);
 
 function statusOf(r) {
-  if (r.ended) return '已结束';
-  if (r.round) return roundLabel(r.round);
-  return r.agents.length ? '等你提问' : '等 Agent 加入';
+  if (r.ended) return t.ended;
+  if (r.round) return t.roundLabel(r.round);
+  return r.agents.length ? t.ready : t.waitingForAgents;
 }
 
 function render() {
@@ -70,7 +73,7 @@ function render() {
   $('app').classList.toggle('empty', !rooms.length);
   renderRooms();
   if (!room) {
-    document.title = 'AI 会议室';
+    document.title = t.appName;
     return;
   }
   const title = roomTitle(summary());
@@ -91,9 +94,9 @@ function renderRooms() {
     create: (r) => h('li', {}, h('a', { href: `#${encodeURIComponent(r.id)}`, onclick: closeDrawer }, h('b'), h('span'))),
     update(node, r) {
       const link = node.firstChild;
-      const date = r.createdAt && new Date(r.createdAt).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' });
+      const date = r.createdAt && new Date(r.createdAt).toLocaleDateString(locale, { month: 'short', day: 'numeric' });
       setText(link.firstChild, roomTitle(r));
-      setText(link.lastChild, [date, r.ended ? '已结束' : r.active ? '讨论中' : '未结束'].filter(Boolean).join('，'));
+      setText(link.lastChild, t.datedState(date, r.ended ? t.ended : r.active ? t.active : t.open));
       link.classList.toggle('active', r.active);
       if (r.id === room?.id) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
@@ -112,7 +115,7 @@ function renderMembers() {
       button.dataset.state = room.ended ? '' : a.state;
       button.disabled = room.ended;
       setText(button.firstChild, a.name);
-      setText(button.lastChild, room.ended ? '' : STATES[a.state].label);
+      setText(button.lastChild, room.ended ? '' : t.states[a.state].label);
     },
   });
 }
@@ -120,17 +123,17 @@ function renderMembers() {
 function openMember(button, name) {
   const menu = $('member-menu');
   const agent = room.agents.find((a) => a.name === name);
-  menu.querySelector('p').textContent = STATES[agent.state].detail;
+  menu.querySelector('p').textContent = t.states[agent.state].detail;
   menu.querySelector('button').onclick = async () => {
     menu.hidePopover();
     const yes = await confirmAction({
-      title: `让新对话接替 ${name}？`,
-      detail: `原来的对话将不能再发言。新对话用「${name}」这个名字加入后，会收到完整记录。`,
-      action: '换对话',
+      title: t.handOverTitle(name),
+      detail: t.handOverDetail(name),
+      action: t.handOver,
     });
     if (!yes) return;
-    const { id } = room;
-    if (await run(() => act(id, 'release', { name }))) showInvite(id, name);
+    const current = room;
+    if (await run(() => act(current.id, 'release', { name }))) showInvite(current, name);
   };
   menu.showPopover();
   const at = button.getBoundingClientRect();
@@ -174,26 +177,26 @@ function renderComposer() {
   $('composer').hidden = ended;
   $('closed').hidden = !ended;
   $('missed').hidden = !room.missed.length;
-  setText($('missed').firstElementChild, `${room.missed.join('、')} 没有收到你的追问。`);
+  setText($('missed').firstElementChild, t.missed(room.missed));
 
   chosen = new Set(names.filter((n) => chosen.has(n)));
   $('to').hidden = Boolean(round) || names.length < 2;
   $('rounds').hidden = Boolean(round) || chosen.size > 0;
   keyed($('to'), ['', ...names], {
     key: (n) => n,
-    create: (n) => h('button', { type: 'button', onclick: () => choose(n) }, n || '所有人'),
+    create: (n) => h('button', { type: 'button', onclick: () => choose(n) }, n || t.everyone),
     update: (node, n) => node.setAttribute('aria-pressed', n ? chosen.has(n) : !chosen.size),
   });
   setText($('note'), noteFor(round, names));
-  $('text').placeholder = round ? '补充或追问' : names.length ? '提出问题' : '可以先写好问题，等 Agent 入座后发送';
+  $('text').placeholder = round ? t.followUpPlaceholder : names.length ? t.askPlaceholder : t.askEarlyPlaceholder;
   updateSend();
 }
 
 function noteFor(round, names) {
-  if (round) return `会在下一轮送达 ${round.expected.join('、')}`;
+  if (round) return t.deliveredNext(round.expected);
   if (!names.length) return '';
-  if (chosen.size) return '只答一轮；其他人下次轮到时也会看到';
-  return { 1: '各自独立作答', 2: '独立作答，再互相评审', 3: '独立作答，再评审两次' }[roundCount()];
+  if (chosen.size) return t.oneRoundOnly;
+  return t.plans[roundCount()];
 }
 
 const roundCount = () => Number(document.querySelector('[name=rounds]:checked').value);
@@ -229,7 +232,7 @@ async function run(action) {
 function newRoom() {
   closeDrawer();
   const now = new Date().toLocaleString('sv').replace(/\D/g, ''); // YYYYMMDDHHMMSS
-  const base = `会议-${now.slice(4, 8)}-${now.slice(8, 12)}`;
+  const base = t.autoName(`${now.slice(4, 8)}-${now.slice(8, 12)}`);
   let name = base;
   for (let i = 2; rooms.some((r) => r.id === name); i++) name = `${base}-${i}`;
   askName(name, async (id) => {
@@ -245,7 +248,7 @@ async function send() {
     await act(id, 'ask', body);
   } catch (err) {
     if (!err.unknown || body.to.length) throw err;
-    if (!await confirmAction({ title: '有人不在会议里', detail: `${err.message}。`, action: '继续发送' })) return;
+    if (!await confirmAction({ title: t.unknownTitle, detail: err.message, action: t.sendAnyway })) return;
     await act(id, 'ask', { ...body, confirmed: true });
   }
   if (room.id !== id) {
@@ -266,12 +269,12 @@ function exportRecord() {
 
 async function endRoom() {
   const { id } = room;
-  const yes = await confirmAction({ title: '结束这场会议？', detail: '结束后不能继续讨论，记录会保留。', action: '结束会议' });
+  const yes = await confirmAction({ title: t.endTitle, detail: t.endDetail, action: t.endConfirm });
   if (yes) run(() => act(id, 'end'));
 }
 
 for (const button of document.querySelectorAll('[data-action=new]')) button.onclick = newRoom;
-$('invite').onclick = () => showInvite(room.id);
+$('invite').onclick = () => showInvite(room);
 $('export').onclick = exportRecord;
 $('end').onclick = endRoom;
 $('skip').onclick = () => run(() => act(room.id, 'skip'));
@@ -292,7 +295,18 @@ $('composer').onsubmit = async (e) => {
   await run(send);
   sending = false;
 };
-$('send').title = /Mac/.test(navigator.platform) ? '⌘ + 回车' : 'Ctrl + 回车';
+$('send').title = /Mac/.test(navigator.platform) ? `⌘ + ${t.enterKey}` : `Ctrl + ${t.enterKey}`;
+
+// An unsent message survives the reload that a change of language needs.
+$('text').value = tryStorage(() => sessionStorage.getItem('draft')) ?? '';
+tryStorage(() => sessionStorage.removeItem('draft'));
+for (const select of document.querySelectorAll('.lang')) {
+  select.value = lang;
+  select.onchange = () => {
+    tryStorage(() => sessionStorage.setItem('draft', $('text').value));
+    switchTo(select.value);
+  };
+}
 
 narrow.onchange = placeSidebar;
 placeSidebar();

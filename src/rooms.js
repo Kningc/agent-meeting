@@ -2,18 +2,28 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
+import { TEXT, say, sayLog } from './text.js';
 
 const ROOM_RE = /^[\p{L}\p{N}_-]{1,40}$/u;
+// How the host is identified in saved messages, in every language. An identifier,
+// not wording: changing it would orphan the messages in existing files.
 export const HOST = '主持人';
+const RESERVED_RE = /^host$/i; // what agents see instead, in English meetings
 const newId = () => randomBytes(4).toString('hex'); // short enough for a model to copy reliably
-const staleToken = (name) => `token 不对，或名字 ${name} 已交给另一个对话。请核对 join 返回的 token；如果没有抄错，请停止参会并告诉用户，不要重新加入`;
-const NO_TOKEN = '缺少 token。请带上 join 返回的 token，即使工具参数里没有列出这一项；如果客户端不允许，请告诉用户：新建对话参会，并在网页里点“换对话”';
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+// Carries a key from text.js, because the reader's language is only known where
+// the error is sent: the host's page and the agents can use different ones.
 export class RoomError extends Error {
-  constructor(message, details) {
-    super(message);
+  constructor(key, params, details) {
+    super(say('en', key, params));
+    this.key = key;
+    this.params = params;
     this.details = details;
+  }
+
+  in(lang) {
+    return say(lang, this.key, this.params);
   }
 }
 
@@ -51,33 +61,35 @@ export class Rooms extends EventEmitter {
     try {
       body = fs.readFileSync(file, 'utf8');
     } catch (err) {
-      console.warn(`无法读取会议文件 ${f}，已跳过：${err.message}`);
+      console.warn(sayLog('fileUnreadable', { file: f, reason: err.message }));
       return null;
     }
     try {
       const room = JSON.parse(body);
       if (!isObject(room) || !ROOM_RE.test(room.id) || !isObject(room.agents) || !Array.isArray(room.messages)) {
-        throw new Error('缺少必要字段');
+        throw new Error(sayLog('missingFields'));
       }
       if (`${room.id}.json`.normalize() !== f.normalize()) {
-        console.warn(`会议文件 ${f} 的文件名与会议室名 ${room.id} 不一致，已跳过`);
+        console.warn(sayLog('fileMisnamed', { file: f, room: room.id }));
         return null;
       }
       if (room.round) room.round.id ??= newId(); // saved by an older version
+      if (!Object.hasOwn(TEXT, room.lang)) room.lang = 'zh'; // older versions were Chinese only
       return room;
     } catch (err) {
       const aside = `${f}.broken-${Date.now()}`;
       fs.renameSync(file, path.join(this.dir, aside));
-      console.warn(`会议文件 ${f} 已损坏，改名为 ${aside}：${err.message}`);
+      console.warn(sayLog('fileBroken', { file: f, aside, reason: err.message }));
       return null;
     }
   }
 
-  create(id) {
-    if (!ROOM_RE.test(id)) throw new RoomError('会议室名只能用文字、数字、- 和 _，最多 40 个字符');
+  // `lang` is what the agents are addressed in, for the whole meeting.
+  create(id, lang = 'en') {
+    if (!ROOM_RE.test(id)) throw new RoomError('badRoomName');
     // The file check also catches names that differ only by case, and skipped files.
-    if (this.rooms.has(id) || fs.existsSync(path.join(this.dir, `${id}.json`))) throw new RoomError(`会议室 ${id} 已存在`);
-    const room = { id, createdAt: new Date().toISOString(), ended: false, agents: {}, messages: [], round: null };
+    if (this.rooms.has(id) || fs.existsSync(path.join(this.dir, `${id}.json`))) throw new RoomError('roomExists', { room: id });
+    const room = { id, lang, createdAt: new Date().toISOString(), ended: false, agents: {}, messages: [], round: null };
     this.rooms.set(id, room);
     this.#save(room);
     return room;
@@ -85,7 +97,7 @@ export class Rooms extends EventEmitter {
 
   get(id) {
     const room = this.rooms.get(id);
-    if (!room) throw new RoomError(`没有会议室 ${id}，请让主持人先在网页里创建`);
+    if (!room) throw new RoomError('noRoom', { room: id });
     return room;
   }
 
@@ -93,13 +105,14 @@ export class Rooms extends EventEmitter {
   // the name can be joined again, because the reply may have been lost.
   join(id, name, token) {
     const room = this.get(id);
-    if (room.ended) throw new RoomError('会议已结束');
-    if (!ROOM_RE.test(name) || name === HOST || name in {}) throw new RoomError('名字无效');
+    if (room.ended) throw new RoomError('meetingEnded');
+    if (!ROOM_RE.test(name) || name === HOST || name in {}) throw new RoomError('badName');
     let agent = room.agents[name];
+    if (!agent && RESERVED_RE.test(name)) throw new RoomError('badName');
     if (agent?.token && token === agent.token) return token;
-    if (agent && token) throw new RoomError(staleToken(name));
+    if (agent && token) throw new RoomError('staleToken', { name });
     if (agent?.claimed) {
-      throw new RoomError(`名字 ${name} 已被另一个对话使用。如果你就是它，请带上原来的 token；否则换一个名字，或请主持人在网页里点“换对话”`);
+      throw new RoomError('nameTaken', { name });
     }
     if (!agent) {
       agent = room.agents[name] = { read: 0, delivered: 0 };
@@ -115,8 +128,8 @@ export class Rooms extends EventEmitter {
   // next join gets the whole history, including what the name itself said.
   release(id, name) {
     const room = this.get(id);
-    if (room.ended) throw new RoomError('会议已结束');
-    if (!Object.hasOwn(room.agents, name)) throw new RoomError(`没有参会者 ${name}`);
+    if (room.ended) throw new RoomError('meetingEnded');
+    if (!Object.hasOwn(room.agents, name)) throw new RoomError('noAgent', { name });
     room.agents[name] = { read: 0, delivered: 0, replay: true };
     this.#save(room);
   }
@@ -126,20 +139,19 @@ export class Rooms extends EventEmitter {
   // text) limits a new discussion to those agents.
   ask(id, text, rounds = 2, { to = [], confirmed = false } = {}) {
     const room = this.get(id);
-    if (room.ended) throw new RoomError('会议已结束');
+    if (room.ended) throw new RoomError('meetingEnded');
     if (room.round) {
-      if (to.length) throw new RoomError('讨论中途不能只问一个人，请等本次讨论结束');
+      if (to.length) throw new RoomError('targetMidway');
       this.#push(room, HOST, text, { followUp: true });
       return this.#save(room);
     }
     const all = Object.keys(room.agents);
-    if (!all.length) throw new RoomError('还没有 Agent 加入会议室');
+    if (!all.length) throw new RoomError('noAgents');
     const named = to.length ? to : mentions(text);
     const tagged = all.filter((n) => named.includes(n));
     const unknown = named.filter((n) => !all.includes(n));
     if (unknown.length && (to.length || !confirmed)) {
-      const audience = tagged.length ? `只发给 ${tagged.join('、')}` : '发给所有人';
-      throw new RoomError(`没有这位参会者：${unknown.join('、')}。继续发送将${audience}`, { unknown });
+      throw new RoomError('unknownAgents', { unknown, tagged }, { unknown });
     }
     const targeted = tagged.length > 0;
     this.#push(room, HOST, text, targeted ? { to: tagged } : {});
@@ -155,7 +167,7 @@ export class Rooms extends EventEmitter {
   // Deliver the follow-ups that a skipped last round left behind.
   resume(id) {
     const room = this.get(id);
-    if (room.ended || room.round || !room.missed?.length) throw new RoomError('没有未送达的追问');
+    if (room.ended || room.round || !room.missed?.length) throw new RoomError('nothingMissed');
     this.#openExtraRound(room, room.missed);
     this.#save(room);
   }
@@ -165,13 +177,13 @@ export class Rooms extends EventEmitter {
   speak(id, name, token, turn, text) {
     const room = this.get(id);
     const agent = this.#agent(room, name, token);
-    if (!turn) throw new RoomError('缺少 turn。请带上 wait_for_turn 返回的 turn，即使工具参数里没有列出这一项');
+    if (!turn) throw new RoomError('noTurn');
     if (agent.submitted?.includes(turn)) return { duplicate: true };
-    if (room.ended) throw new RoomError('会议已结束');
-    if (turn !== room.round?.id) throw new RoomError('这一轮已经结束或 turn 不对，本次内容未采用。请调用 wait_for_turn');
-    if (!this.#owes(room, name)) throw new RoomError('现在没轮到你，请调用 wait_for_turn');
+    if (room.ended) throw new RoomError('meetingEnded');
+    if (turn !== room.round?.id) throw new RoomError('wrongTurn');
+    if (!this.#owes(room, name)) throw new RoomError('notYourTurn');
     if (agent.deliveredRound !== room.round.number) {
-      throw new RoomError('请先调用 wait_for_turn 读取本轮内容，再发言');
+      throw new RoomError('readFirst');
     }
     (agent.submitted ??= []).push(turn);
     delete agent.replay;
@@ -186,7 +198,7 @@ export class Rooms extends EventEmitter {
   // follow-ups are reported in `missed` and the host may resume().
   skip(id) {
     const room = this.get(id);
-    if (!room.round) throw new RoomError('当前没有进行中的讨论');
+    if (!room.round) throw new RoomError('noDiscussion');
     this.#closeRound(room, true);
     this.#save(room);
   }
@@ -256,6 +268,7 @@ export class Rooms extends EventEmitter {
     const room = this.get(id);
     return {
       id,
+      lang: room.lang,
       ended: room.ended,
       messages: room.messages,
       round: room.round && {
@@ -299,9 +312,9 @@ export class Rooms extends EventEmitter {
 
   #agent(room, name, token) {
     const agent = Object.hasOwn(room.agents, name) ? room.agents[name] : null;
-    if (!agent || (!agent.token && !token)) throw new RoomError(`${name} 还没加入，请先调用 join`);
-    if (!token) throw new RoomError(NO_TOKEN);
-    if (agent.token !== token) throw new RoomError(staleToken(name));
+    if (!agent || (!agent.token && !token)) throw new RoomError('notJoined', { name });
+    if (!token) throw new RoomError('noToken');
+    if (agent.token !== token) throw new RoomError('staleToken', { name });
     if (!agent.claimed) {
       agent.claimed = true;
       this.#write(room);

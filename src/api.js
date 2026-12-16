@@ -1,6 +1,6 @@
 // The host's side: JSON actions, plus one event stream that drives the page.
 import { RoomError } from './rooms.js';
-import { HEARTBEAT_MS, readJson, sendJson } from './http.js';
+import { HEARTBEAT_MS, langOf, readJson, sendJson } from './http.js';
 
 const MAX_ROUNDS = 5;
 const DEFAULT_ROUNDS = 2;
@@ -8,7 +8,7 @@ const DEFAULT_ROUNDS = 2;
 const ACTIONS = {
   ask(rooms, id, body) {
     const text = String(body.text ?? '').trim();
-    if (!text) throw new RoomError('内容不能为空');
+    if (!text) throw new RoomError('emptyText');
     const rounds = Math.min(MAX_ROUNDS, Math.max(1, Math.trunc(Number(body.rounds)) || DEFAULT_ROUNDS));
     rooms.ask(id, text, rounds, {
       to: Array.isArray(body.to) ? body.to.map(String) : [],
@@ -25,7 +25,7 @@ function segments(pathname) {
   try {
     return pathname.split('/').slice(3).map(decodeURIComponent);
   } catch {
-    throw new RoomError('地址无效');
+    throw new RoomError('badAddress');
   }
 }
 
@@ -34,11 +34,11 @@ function segments(pathname) {
 export async function handleApi(rooms, req, res, url) {
   const [id, action] = segments(url.pathname);
   if (req.method === 'GET') return sendJson(res, 200, id ? rooms.view(id) : rooms.list());
-  if (req.method !== 'POST') return sendJson(res, 405, { error: '不支持的操作' });
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
   const body = await readJson(req);
-  if (!id) rooms.create(String(body.id ?? ''));
+  if (!id) rooms.create(String(body.id ?? ''), langOf(req));
   else if (Object.hasOwn(ACTIONS, action ?? '')) ACTIONS[action](rooms, id, body);
-  else return sendJson(res, 404, { error: '未知操作' });
+  else return sendJson(res, 404, { error: 'Unknown action' });
   sendJson(res, 200, { ok: true });
 }
 

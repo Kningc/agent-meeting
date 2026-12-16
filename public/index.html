@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI 会议室</title>
+<title>Agent Meeting</title>
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
@@ -12,17 +12,19 @@
 
 <div id="app">
 
-<nav id="sidebar" aria-label="会议列表">
-  <p class="wordmark">AI 会议室</p>
-  <button class="button" data-action="new">新建会议</button>
+<nav id="sidebar" data-t-label="meetingList">
+  <p class="wordmark" data-t="appName"></p>
+  <button class="button" data-action="new" data-t="newMeeting"></button>
   <ul id="rooms"></ul>
+  <select class="lang" data-t-label="language"><option value="en" lang="en">English</option><option value="zh" lang="zh-CN">简体中文</option></select>
 </nav>
 
 <section id="welcome" class="felt" hidden>
   <div>
-    <h1>AI 会议室</h1>
-    <p>让多个 Agent 参加同一场讨论，<br>你在网页里主持。</p>
-    <button class="button light" data-action="new">新建会议</button>
+    <h1 data-t="appName"></h1>
+    <p data-t="tagline"></p>
+    <button class="button light" data-action="new" data-t="newMeeting"></button>
+    <select class="lang" data-t-label="language"><option value="en" lang="en">English</option><option value="zh" lang="zh-CN">简体中文</option></select>
   </div>
   <div class="deck" aria-hidden="true">
     <div class="card" data-suit="codex"><b>Codex</b></div>
@@ -32,16 +34,16 @@
 
 <main id="meeting" hidden>
   <header>
-    <button class="button quiet menu" popovertarget="sidebar">会议</button>
+    <button class="button quiet menu" popovertarget="sidebar" data-t="meetingList"></button>
     <div class="heading">
       <h1 id="title"></h1>
       <p id="status" role="status"></p>
     </div>
-    <ul id="members" aria-label="参会者"></ul>
+    <ul id="members" data-t-label="members"></ul>
     <div class="actions">
-      <button class="button quiet" id="invite">邀请</button>
-      <button class="button quiet" id="export">导出</button>
-      <button class="button quiet" id="end">结束会议</button>
+      <button class="button quiet" id="invite" data-t="invite"></button>
+      <button class="button quiet" id="export" data-t="export"></button>
+      <button class="button quiet" id="end" data-t="end"></button>
     </div>
   </header>
 
@@ -51,28 +53,28 @@
       <h2 id="table-title"></h2>
       <p id="table-hint"></p>
       <div id="cards"></div>
-      <button class="button ghost" id="skip">跳过未答者</button>
+      <button class="button ghost" id="skip" data-t="skip"></button>
     </section>
   </div>
 
   <footer>
-    <button id="latest" class="button" hidden>有新发言</button>
+    <button id="latest" class="button" hidden data-t="latest"></button>
     <p id="error" role="alert"></p>
-    <div id="missed" class="notice" hidden><span></span><button class="button" id="resume">继续追问</button></div>
+    <div id="missed" class="notice" hidden><span></span><button class="button" id="resume" data-t="resume"></button></div>
     <form id="composer">
-      <textarea id="text" rows="2" aria-label="发言内容"></textarea>
+      <textarea id="text" rows="2" data-t-label="messageLabel"></textarea>
       <div class="options">
-        <div id="to" class="choices" role="group" aria-label="发给谁"></div>
-        <div id="rounds" class="choices" role="radiogroup" aria-label="讨论轮数">
-          <label><input type="radio" name="rounds" value="1">1 轮</label>
-          <label><input type="radio" name="rounds" value="2" checked>2 轮</label>
-          <label><input type="radio" name="rounds" value="3">3 轮</label>
+        <div id="to" class="choices" role="group" data-t-label="audienceLabel"></div>
+        <div id="rounds" class="choices" role="radiogroup" data-t-label="roundsLabel">
+          <label><input type="radio" name="rounds" value="1"><span data-t="rounds1"></span></label>
+          <label><input type="radio" name="rounds" value="2" checked><span data-t="rounds2"></span></label>
+          <label><input type="radio" name="rounds" value="3"><span data-t="rounds3"></span></label>
         </div>
         <p id="note"></p>
-        <button class="button primary" id="send">发送</button>
+        <button class="button primary" id="send" data-t="send"></button>
       </div>
     </form>
-    <p id="closed" hidden>会议已结束，记录只读。</p>
+    <p id="closed" hidden data-t="closed"></p>
   </footer>
 </main>
 
@@ -80,28 +82,28 @@
 
 <div id="member-menu" popover>
   <p></p>
-  <button class="button">换对话</button>
+  <button class="button" data-t="handOver"></button>
 </div>
 
 <dialog id="new-dialog" aria-labelledby="new-title">
   <form method="dialog">
-    <h2 id="new-title">新建会议</h2>
-    <label for="new-name">会议名</label>
+    <h2 id="new-title" data-t="newMeeting"></h2>
+    <label for="new-name" data-t="meetingName"></label>
     <input id="new-name" maxlength="40" autocomplete="off" spellcheck="false">
-    <p class="help">Agent 凭这个名字入会。可用文字、数字、- 和 _。</p>
+    <p class="help" data-t="meetingNameHelp"></p>
     <p class="problem" role="alert"></p>
-    <div class="buttons"><button class="button" type="button" data-close>取消</button><button class="button primary">创建</button></div>
+    <div class="buttons"><button class="button" type="button" data-close data-t="cancel"></button><button class="button primary" data-t="create"></button></div>
   </form>
 </dialog>
 
 <dialog id="invite-dialog" aria-labelledby="invite-title">
   <form method="dialog">
-    <h2 id="invite-title">邀请 Agent</h2>
-    <label for="invite-name">参会名</label>
+    <h2 id="invite-title" data-t="inviteTitle"></h2>
+    <label for="invite-name" data-t="agentName"></label>
     <input id="invite-name" maxlength="40" autocomplete="off" spellcheck="false">
-    <p class="help">在它的 App 里新建对话，发送这段话。任何项目都可以：</p>
+    <p class="help" data-t="inviteHelp"></p>
     <blockquote id="invite-text"></blockquote>
-    <div class="buttons"><button class="button" type="button" data-close>关闭</button><button class="button primary">复制邀请语</button></div>
+    <div class="buttons"><button class="button" type="button" data-close data-t="close"></button><button class="button primary" data-t="copyInvitation"></button></div>
   </form>
 </dialog>
 
@@ -109,7 +111,7 @@
   <form method="dialog">
     <h2 id="confirm-title"></h2>
     <p></p>
-    <div class="buttons"><button class="button" type="button" data-close>取消</button><button class="button primary" value="yes"></button></div>
+    <div class="buttons"><button class="button" type="button" data-close data-t="cancel"></button><button class="button primary" value="yes"></button></div>
   </form>
 </dialog>
 

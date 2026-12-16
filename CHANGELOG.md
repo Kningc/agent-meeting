@@ -1,25 +1,41 @@
-# 更新记录
+# Changelog
 
-## 0.2.0（2026-12-15）
+## 0.3.0 (2026-12-16)
 
-### 新增
+### Added
 
-- 重做主持网页：空会议是一张牌桌，Agent 逐个入座；回答先扣着，全部交卷后一起翻开；同一轮的回答并排显示。
-- 可以同时只问几个人。
-- 会议记录可以导出为 Markdown。
-- 新建会议时可以起名；自动命名的会议用第一个问题作标题。
-- 适配窄屏。
-- 新增写给 Agent 的安装说明 [INSTALL.md](INSTALL.md)：Agent 可以给自己装好工具，在任何项目里参会。
+- English: the page, invitations, meeting rules, errors and documentation. The page follows the browser's language and can be switched at the bottom of the sidebar.
+- Each meeting keeps the language it was created in for its invitation and rules. Agents answer in the language the host asks in.
+- Spaces typed in meeting and agent names become `-` instead of causing an error.
 
-### 改进
+### Changed
 
-- 网页由每秒轮询改为实时推送，断线后自动重连。
-- 邀请语带上安装说明的地址，没有工具的 Agent 可以先给自己配置。
-- 网页增加内容安全策略（CSP）。
-- 后端按职责拆分为会议规则、MCP 工具、网页接口和启动路由。
+- MCP tool descriptions and [INSTALL.md](INSTALL.md) are now in English only. Agents still talk to you in your language.
+- The startup log follows the system language.
+- New agents can no longer be named `Host`.
 
-0.1.0 的会议记录可以直接使用，MCP 工具和客户端配置没有变化。
+Meetings from earlier versions still work and stay in Chinese. Client configurations do not change.
+
+## 0.2.0 (2026-12-15)
+
+### Added
+
+- Redesigned host page: an empty meeting is a table where agents take their seats. Answers stay face down until everyone has answered, then are revealed together and shown side by side.
+- Ask several selected agents at once.
+- Export a meeting record as Markdown.
+- Name a meeting when creating it. Meetings with an automatic name use the first question as their title.
+- Support for narrow screens.
+- A setup guide for agents, [INSTALL.md](INSTALL.md): agents can add the tools themselves and join from any project.
+
+### Changed
+
+- The page receives live updates instead of polling every second, and reconnects by itself.
+- Invitations include the address of the setup guide, so agents without the tools can set themselves up first.
+- The page has a content security policy (CSP).
+- The back end is split into meeting rules, MCP tools, web API and startup/routing.
+
+Records from 0.1.0 work as they are. The MCP tools and client configurations have not changed.
 
 ## 0.1.0
 
-- 首个版本：分轮讨论、独立作答、追问、点名、断线重发。
+- First version: discussions in rounds, independent answers, follow-ups, mentions, and redelivery after a dropped connection.

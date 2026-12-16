@@ -1,21 +1,25 @@
 // Small HTTP helpers shared by the MCP and web endpoints.
 import { RoomError } from './rooms.js';
+import { pickLang } from './text.js';
 
 // Long-lived responses send something this often, so no side drops them as idle.
 export const HEARTBEAT_MS = 20_000;
+
+// The page sends the language it is shown in, not the browser's own list.
+export const langOf = (req) => pickLang(req.headers['accept-language']);
 
 export async function readJson(req) {
   let size = 0;
   const chunks = [];
   for await (const c of req) {
     size += c.length;
-    if (size > 1_000_000) throw new RoomError('请求过大');
+    if (size > 1_000_000) throw new RoomError('tooLarge');
     chunks.push(c);
   }
   try {
     return JSON.parse(Buffer.concat(chunks).toString() || '{}');
   } catch {
-    throw new RoomError('请求不是有效的 JSON');
+    throw new RoomError('badJson');
   }
 }
 

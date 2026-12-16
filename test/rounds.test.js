@@ -145,13 +145,13 @@ test('mentions need an exact, delimited name', (t) => {
 test('an unknown mention needs confirmation and sends nothing until then', (t) => {
   for (const text of ['@Cluade 说说', '@Claude你怎么看']) {
     const { rooms, targets, view } = setup(t, 'Codex', 'Claude');
-    assert.throws(() => rooms.ask('A', text), (e) => e.details.unknown.length === 1 && /所有人/.test(e.message));
+    assert.throws(() => rooms.ask('A', text), (e) => e.details.unknown.length === 1 && /发给所有人/.test(e.in('zh')) && /goes to everyone/.test(e.in('en')));
     assert.equal(view().messages.length, 0);
     rooms.ask('A', text, 2, { confirmed: true });
     assert.deepEqual(targets(), ['Codex', 'Claude']);
   }
   const { rooms, targets } = setup(t, 'Codex', 'Claude');
-  assert.throws(() => rooms.ask('A', '@Claude @Nobody 说说'), /只发给 Claude/);
+  assert.throws(() => rooms.ask('A', '@Claude @Nobody 说说'), /goes to Claude only/);
   rooms.ask('A', '@Claude @Nobody 说说', 2, { confirmed: true });
   assert.deepEqual(targets(), ['Claude']);
 });
@@ -163,7 +163,7 @@ test('the picker targets one agent; mid-discussion targeting is refused', (t) =>
   assert.deepEqual(targets(), ['Claude']);
   assert.equal(view().round.total, 1);
   assert.deepEqual(view().messages[0].to, ['Claude']);
-  assert.throws(() => rooms.ask('A', '追问', 2, { to: ['Codex'] }), /中途/);
+  assert.throws(() => rooms.ask('A', '追问', 2, { to: ['Codex'] }), { key: 'targetMidway' });
   rooms.ask('A', '@Nobody 追问'); // plain text mid-discussion: no mention handling
   assert.equal(view().messages.length, 2);
 });

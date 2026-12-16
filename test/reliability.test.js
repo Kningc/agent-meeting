@@ -46,7 +46,7 @@ test('an answer for a skipped round is refused, not filed under the next one', a
   const old = (await wait('甲')).turn;
   rooms.skip('A');
   await wait('甲');
-  assert.throws(() => speak('甲', old, '迟到'), /已经结束/);
+  assert.throws(() => speak('甲', old, '迟到'), { key: 'wrongTurn' });
   assert.throws(() => speak('甲', 'nope', '乱填'));
   assert.deepEqual(texts(), ['问题']);
 });
@@ -54,7 +54,7 @@ test('an answer for a skipped round is refused, not filed under the next one', a
 test('a second conversation cannot take a name that is in use', async (t) => {
   const { rooms, tokens, wait } = setup(t, '甲');
   await wait('甲');
-  assert.throws(() => rooms.join('A', '甲'), /已被.*使用/);
+  assert.throws(() => rooms.join('A', '甲'), { key: 'nameTaken' });
   assert.throws(() => rooms.join('A', '甲', 'wrong'));
   assert.equal(rooms.join('A', '甲', tokens['甲']), tokens['甲'], 'the owner may rejoin');
   assert.throws(() => rooms.wait('A', '甲', 'wrong', 1));
@@ -98,9 +98,9 @@ test('the replaced conversation is told to stop, not to join again', (t) => {
   const { rooms, tokens } = setup(t, '甲');
   rooms.release('A', '甲');
   const old = tokens['甲'];
-  assert.throws(() => rooms.wait('A', '甲', old, 1), /已交给另一个对话/);
-  assert.throws(() => rooms.speak('A', '甲', old, 'x', 'x'), /已交给另一个对话/);
-  assert.throws(() => rooms.join('A', '甲', old), /已交给另一个对话/);
+  assert.throws(() => rooms.wait('A', '甲', old, 1), { key: 'staleToken' });
+  assert.throws(() => rooms.speak('A', '甲', old, 'x', 'x'), { key: 'staleToken' });
+  assert.throws(() => rooms.join('A', '甲', old), { key: 'staleToken' });
   assert.ok(rooms.join('A', '甲'));
 });
 
@@ -153,12 +153,32 @@ test('broken room files are set aside and the rest still load', (t) => {
 
 test('rooms that share a file are refused', { skip: process.platform === 'linux' }, (t) => {
   const { rooms } = setup(t);
-  assert.throws(() => rooms.create('a'), /已存在/); // case-insensitive disk
+  assert.throws(() => rooms.create('a'), { key: 'roomExists' }); // case-insensitive disk
+});
+
+test('the host\'s name is reserved, but an agent that already had it keeps it', (t) => {
+  const { dir, rooms } = setup(t);
+  for (const n of ['主持人', 'Host', 'host']) assert.throws(() => rooms.join('A', n), { key: 'badName' });
+  const file = path.join(dir, 'A.json');
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  saved.agents.Host = { read: 0, delivered: 0 };
+  fs.writeFileSync(file, JSON.stringify(saved));
+  assert.ok(new Rooms(dir).join('A', 'Host'));
+});
+
+test('meetings from before languages were stored are Chinese', (t) => {
+  const { dir, rooms } = setup(t);
+  assert.equal(rooms.get('A').lang, 'en');
+  const file = path.join(dir, 'A.json');
+  for (const lang of [undefined, 'xx', 'toString']) {
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), lang }));
+    assert.equal(new Rooms(dir).view('A').lang, 'zh');
+  }
 });
 
 test('names that collide with object built-ins are refused', (t) => {
   const { rooms } = setup(t);
-  for (const n of ['constructor', '__proto__', 'toString']) assert.throws(() => rooms.join('A', n), /名字无效/);
+  for (const n of ['constructor', '__proto__', 'toString']) assert.throws(() => rooms.join('A', n), { key: 'badName' });
 });
 
 test('the page can tell how long ago an agent took its turn', async (t) => {
@@ -184,11 +204,13 @@ test('a busy port gives a readable message', async (t) => {
   await new Promise((r) => blocker.listen(0, '127.0.0.1', r));
   t.after(() => blocker.close());
   const { port } = blocker.address();
-  const child = spawn(process.execPath, [fileURLToPath(new URL('../src/server.js', import.meta.url))], { env: { ...process.env, PORT: port } });
-  let err = '';
-  child.stderr.on('data', (d) => { err += d; });
-  const code = await new Promise((r) => child.on('close', r));
-  assert.equal(code, 1);
-  assert.match(err, new RegExp(`端口 ${port} 已被占用`));
-  assert.ok(!err.includes('at Server'), 'no stack trace');
+  for (const [locale, want] of [['en_US.UTF-8', `Port ${port} is already in use`], ['zh_CN.UTF-8', `端口 ${port} 已被占用`]]) {
+    const child = spawn(process.execPath, [fileURLToPath(new URL('../src/server.js', import.meta.url))], { env: { ...process.env, LC_ALL: locale, PORT: port } });
+    let err = '';
+    child.stderr.on('data', (d) => { err += d; });
+    const code = await new Promise((r) => child.on('close', r));
+    assert.equal(code, 1);
+    assert.ok(err.includes(want), err);
+    assert.ok(!err.includes('at Server'), 'no stack trace');
+  }
 });
